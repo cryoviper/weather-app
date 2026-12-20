@@ -1,6 +1,6 @@
 # Nimbus · Weather App
 
-A fast, clean weather app. Search any city or use your location to see current conditions, the next 24 hours and a 7-day forecast. The background changes with the weather and time of day.
+Search any city or use your location to see current conditions, the next 24 hours and a 7-day forecast. The background changes with the weather and time of day.
 
 **Live:** https://cryoviper.github.io/weather-app/
 
@@ -9,6 +9,7 @@ A fast, clean weather app. Search any city or use your location to see current c
 - City search with live suggestions and keyboard navigation (↑ ↓ Enter Esc)
 - "My location" using the browser Geolocation API
 - Current temperature, feels like, humidity, wind and UV index
+- City-local times even when the browser is in another timezone. The API supplies local timestamps, so the app formats them without a second timezone conversion.
 - 24-hour strip with rain chance, and a 7-day forecast with range bars on a shared scale
 - °C / °F toggle, remembered between visits
 - Recent searches saved in `localStorage`
@@ -32,12 +33,9 @@ npx serve .      # or: python -m http.server 8000
 
 Then open the URL it prints. (Opening `index.html` directly also works in most browsers.)
 
-## What I learned
+## Why the forecast uses city time
 
-- Working with real REST APIs, query params and error handling
-- Debouncing search input and building an accessible autocomplete (ARIA combobox pattern)
-- Mapping WMO weather codes to labels and drawing my own SVG icons
-- Handling timezones correctly with `Intl`
+With timezone set to auto, Open-Meteo sends dates and times in the city’s local clock. Parsing those as the viewer’s time and converting them again changes the hour. Nimbus formats the received clock fields directly. To check this, compare Tokyo in two browser time zones. The same forecast should show the same weekday and hour.
 
 ---
 
