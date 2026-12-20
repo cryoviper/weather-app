@@ -70,8 +70,9 @@ function icon(code, isDay = 1) {
 const toUnit = (c) => (state.unit === "f" ? (c * 9) / 5 + 32 : c);
 const t = (c) => `${Math.round(toUnit(c))}°`;
 const windStr = (kmh) => (state.unit === "f" ? `${Math.round(kmh / 1.609)} mph` : `${Math.round(kmh)} km/h`);
-function fmtTime(iso, tz, opts) {
-  return new Intl.DateTimeFormat(undefined, { timeZone: tz, ...opts }).format(new Date(iso));
+// Open-Meteo already sends wall-clock time in the requested city.
+function fmtTime(iso, opts) {
+  return new Intl.DateTimeFormat(undefined, { timeZone: "UTC", ...opts }).format(new Date(iso + "Z"));
 }
 
 // ---------- data ----------
@@ -91,7 +92,9 @@ async function searchCities(q) {
   }));
 }
 
+let request = 0;
 async function loadWeather(place) {
+  const id = ++request;
   setStatus("");
   setLoading(true);
   const params = new URLSearchParams({
@@ -102,16 +105,18 @@ async function loadWeather(place) {
   });
   try {
     const data = await getJSON(`${WX_URL}?${params}`);
+    if (id !== request) return;
     state.place = place;
     state.data = data;
     save(STORE.last, place);
     addRecent(place);
     render();
   } catch (err) {
+    if (id !== request) return;
     setStatus("Couldn't load the weather. Check your connection and try again.");
     console.error(err);
   } finally {
-    setLoading(false);
+    if (id === request) setLoading(false);
   }
 }
 
@@ -120,12 +125,11 @@ function render() {
   const { data, place } = state;
   if (!data) return;
   const c = data.current;
-  const tz = data.timezone;
   const [label] = codeInfo(c.weather_code);
   document.body.dataset.sky = skyFor(c.weather_code, c.is_day);
 
   $("place").textContent = place.region ? `${place.name}, ${place.region.split(", ").pop()}` : place.name;
-  $("localTime").textContent = `${fmtTime(c.time, tz, { weekday: "long", hour: "numeric", minute: "2-digit" })} local time`;
+  $("localTime").textContent = `${fmtTime(c.time, { weekday: "long", hour: "numeric", minute: "2-digit" })} local time`;
   $("nowIcon").innerHTML = icon(c.weather_code, c.is_day);
   $("nowTemp").textContent = t(c.temperature_2m);
   $("nowDesc").textContent = label;
@@ -145,7 +149,7 @@ function render() {
     const el = document.createElement("div");
     el.className = "hour" + (i === start ? " now-h" : "");
     const p = h.precipitation_probability[i];
-    el.innerHTML = `<small>${i === start ? "Now" : fmtTime(h.time[i], tz, { hour: "numeric" })}</small>${icon(h.weather_code[i], h.is_day[i])}<b>${t(h.temperature_2m[i])}</b><em>${p >= 20 ? p + "%" : ""}</em>`;
+    el.innerHTML = `<small>${i === start ? "Now" : fmtTime(h.time[i], { hour: "numeric" })}</small>${icon(h.weather_code[i], h.is_day[i])}<b>${t(h.temperature_2m[i])}</b><em>${p >= 20 ? p + "%" : ""}</em>`;
     hourly.append(el);
   }
 
@@ -159,7 +163,7 @@ function render() {
     const li = document.createElement("li");
     const left = ((d.temperature_2m_min[i] - lo) / span) * 100;
     const width = ((d.temperature_2m_max[i] - d.temperature_2m_min[i]) / span) * 100;
-    const name = i === 0 ? "Today" : fmtTime(day + "T12:00", tz, { weekday: "short" });
+    const name = i === 0 ? "Today" : fmtTime(day + "T12:00", { weekday: "short" });
     li.innerHTML = `<span class="d">${name}</span>${icon(d.weather_code[i])}<div class="range"><span>${t(d.temperature_2m_min[i])}</span><div class="bar"><i style="left:${left}%;width:${Math.max(width, 4)}%"></i></div><span>${t(d.temperature_2m_max[i])}</span></div>`;
     li.setAttribute("aria-label", `${name}: ${codeInfo(d.weather_code[i])[0]}, low ${t(d.temperature_2m_min[i])}, high ${t(d.temperature_2m_max[i])}`);
     daily.append(li);
@@ -200,17 +204,20 @@ function renderRecent() {
 
 // ---------- search box with suggestions ----------
 const input = $("q"), list = $("suggest");
-let results = [], active = -1, timer;
+let results = [], active = -1, timer, revision = 0;
 
 input.addEventListener("input", () => {
-  clearTimeout(timer);
+  closeList();
+  const id = revision;
   const q = input.value.trim();
   if (q.length < 2) return closeList();
   timer = setTimeout(async () => {
     try {
-      results = await searchCities(q);
+      const matches = await searchCities(q);
+      if (id !== revision) return;
+      results = matches;
       renderList();
-    } catch { setStatus("Search is unavailable right now."); }
+    } catch { if (id === revision) setStatus("Search is unavailable right now."); }
   }, 250);
 });
 input.addEventListener("keydown", (e) => {
@@ -224,10 +231,13 @@ $("searchForm").addEventListener("submit", async (e) => {
   if (active >= 0 && results[active]) return pick(results[active]);
   const q = input.value.trim();
   if (!q) return;
+  clearTimeout(timer);
+  const id = ++revision;
   try {
     const r = results.length ? results : await searchCities(q);
+    if (id !== revision) return;
     if (r[0]) pick(r[0]); else setStatus(`No city found for "${q}".`);
-  } catch { setStatus("Search is unavailable right now."); }
+  } catch { if (id === revision) setStatus("Search is unavailable right now."); }
 });
 document.addEventListener("click", (e) => { if (!e.target.closest(".search")) closeList(); });
 
@@ -260,6 +270,10 @@ function move(step) {
   input.setAttribute("aria-activedescendant", `opt-${active}`);
 }
 function closeList() {
+  clearTimeout(timer);
+  revision++;
+  active = -1;
+  results = [];
   list.hidden = true;
   input.setAttribute("aria-expanded", "false");
   input.removeAttribute("aria-activedescendant");
