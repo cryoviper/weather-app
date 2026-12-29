@@ -92,8 +92,10 @@ async function searchCities(q) {
   }));
 }
 
-let request = 0;
-async function loadWeather(place) {
+let request = 0, locationAttempt = 0;
+async function loadWeather(place, lookup = false) {
+  locationAttempt++;
+  const nameReady = lookup ? resolvePlace(place) : null;
   const id = ++request;
   setStatus("");
   setLoading(true);
@@ -106,6 +108,16 @@ async function loadWeather(place) {
   try {
     const data = await getJSON(`${WX_URL}?${params}`);
     if (id !== request) return;
+    if (nameReady) {
+      nameReady.then(named => {
+        if (state.place === place && named !== place) {
+          state.place = named;
+          save(STORE.last, named);
+          addRecent(named);
+          render();
+        }
+      });
+    }
     state.place = place;
     state.data = data;
     save(STORE.last, place);
@@ -128,7 +140,8 @@ function render() {
   const [label] = codeInfo(c.weather_code);
   document.body.dataset.sky = skyFor(c.weather_code, c.is_day);
 
-  $("place").textContent = place.region ? `${place.name}, ${place.region.split(", ").pop()}` : place.name;
+  $("place").textContent = place.name;
+  $("region").textContent = place.region || "";
   $("localTime").textContent = `${fmtTime(c.time, { weekday: "long", hour: "numeric", minute: "2-digit" })} local time`;
   $("nowIcon").innerHTML = icon(c.weather_code, c.is_day);
   $("nowTemp").textContent = t(c.temperature_2m);
@@ -184,7 +197,8 @@ function setStatus(msg) { $("status").textContent = msg; }
 
 // ---------- recent searches ----------
 function addRecent(place) {
-  const list = load(STORE.recent, []).filter((p) => !(p.name === place.name && p.region === place.region));
+  const list = load(STORE.recent, []).filter(p =>
+    !(p.name === place.name && p.region === place.region) && !(place.device && p.device));
   list.unshift(place);
   save(STORE.recent, list.slice(0, 6));
   renderRecent();
@@ -192,7 +206,7 @@ function addRecent(place) {
 function renderRecent() {
   const wrap = $("recent");
   wrap.replaceChildren();
-  load(STORE.recent, []).forEach((p) => {
+  load(STORE.recent, []).map(restorePlace).forEach((p) => {
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = p.name;
@@ -297,20 +311,63 @@ document.querySelectorAll(".units button").forEach((b) => {
 });
 
 // ---------- geolocation ----------
+function approximate(lat, lon) {
+  const name = Math.abs(lat).toFixed(2) + "° " + (lat < 0 ? "S" : "N") + ", " +
+    Math.abs(lon).toFixed(2) + "° " + (lon < 0 ? "W" : "E");
+  return { name, region: "Approximate location", lat, lon, device: true };
+}
+
+// Do not send coordinates from history to the reverse geocoder.
+function restorePlace(place) {
+  if (place.name !== "My location" && place.name !== "Your location") return place;
+  return approximate(+place.lat.toFixed(2), +place.lon.toFixed(2));
+}
+
+async function resolvePlace(place) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const params = new URLSearchParams({
+      latitude: place.lat, longitude: place.lon, localityLanguage: "en"
+    });
+    const response = await fetch("https://api.bigdatacloud.net/data/reverse-geocode-client?" + params, {
+      signal: controller.signal, credentials: "omit", referrerPolicy: "no-referrer"
+    });
+    if (!response.ok) return place;
+    const data = await response.json();
+    const name = data.city?.trim() || data.locality?.trim();
+    const region = [...new Set([data.principalSubdivision, data.countryName])]
+      .filter(value => value && value !== name).join(", ");
+    if (!name) return region ? { ...place, region } : place;
+    return { ...place, name, region };
+  } catch {
+    return place;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 $("locate").addEventListener("click", locate);
 function locate() {
   if (!navigator.geolocation) return setStatus("Location isn't supported in this browser.");
+  closeList();
+  const attempt = ++locationAttempt;
   setStatus("Finding your location…");
   navigator.geolocation.getCurrentPosition(
-    async (pos) => {
-      const { latitude: lat, longitude: lon } = pos.coords;
-      loadWeather({ name: "My location", region: "", lat, lon });
+    ({ coords }) => {
+      if (attempt !== locationAttempt) return;
+      input.value = "";
+      loadWeather(approximate(+coords.latitude.toFixed(2), +coords.longitude.toFixed(2)), true);
     },
-    () => setStatus("Location permission was denied. Search for a city instead."),
-    { timeout: 10000, maximumAge: 600000 }
+    (error) => {
+      if (attempt !== locationAttempt) return;
+      const reason = error.code === 1 ? "Location permission was denied." :
+        error.code === 3 ? "Location request timed out." : "Location is unavailable.";
+      setStatus(reason + " Search for a city instead.");
+    },
+    { timeout: 10000, maximumAge: 60000 }
   );
 }
 
-// ---------- start ----------
 renderRecent();
-loadWeather(load(STORE.last, { name: "Jaipur", region: "Rajasthan, India", lat: 26.9196, lon: 75.7878 }));
+loadWeather(restorePlace(load(STORE.last, { name: "Jaipur", region: "Rajasthan, India", lat: 26.9196, lon: 75.7878 })));

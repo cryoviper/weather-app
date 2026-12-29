@@ -109,3 +109,7 @@ main > .card:nth-of-type(2){grid-column:1/-1;order:3}
   .icon-lg{width:72px;height:72px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.now-top > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+#region { margin: 5px 0 0; font-size: 15px; }
+#region:empty { display: none; }
+#privacy { margin-bottom: 6px; }

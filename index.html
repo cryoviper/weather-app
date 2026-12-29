@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=city2">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -23,7 +23,7 @@
       <ul id="suggest" class="suggest" role="listbox" hidden></ul>
     </form>
     <div class="actions">
-      <button class="chip" id="locate" type="button" title="Use my location">
+      <button class="chip" id="locate" type="button" aria-describedby="privacy" title="Use my approximate location">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span>My location</span>
       </button>
       <div class="units" role="group" aria-label="Units">
@@ -38,8 +38,9 @@
 
     <section class="now card" id="now" aria-labelledby="place">
       <div class="now-top">
-        <div>
+        <div aria-live="polite" aria-atomic="true">
           <h1 id="place" class="place">Loading…</h1>
+          <p class="meta" id="region"></p>
           <p class="meta" id="localTime"></p>
         </div>
         <div class="icon-lg" id="nowIcon" aria-hidden="true"></div>
@@ -76,9 +77,10 @@
   </main>
 
   <footer class="foot">
+    <div id="privacy">My location shares rounded coordinates with Open-Meteo for weather and <a href="https://www.bigdatacloud.com/docs/article/why-is-reverse-geocoding-api-free">BigDataCloud</a> for the place name.</div>
     Data from <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> · Built by <a href="https://github.com/cryoviper" target="_blank" rel="noopener">Praveen Sinwar</a>
   </footer>
 
-  <script src="app.js" type="module"></script>
+  <script src="app.js?v=city2" type="module"></script>
 </body>
 </html>
