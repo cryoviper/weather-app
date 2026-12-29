@@ -7,7 +7,7 @@ Search any city or use your location to see current conditions, the next 24 hour
 ## Features
 
 - City search with live suggestions and keyboard navigation (↑ ↓ Enter Esc)
-- "My location" uses browser geolocation and [BigDataCloud](https://www.bigdatacloud.com/docs/article/why-is-reverse-geocoding-api-free) to display the city, region and country. Device coordinates are rounded to two decimal places before requests and local storage. The forecast remains available if the name lookup fails.
+- "My location" uses browser geolocation and [BigDataCloud](https://www.bigdatacloud.com/docs/article/why-is-reverse-geocoding-api-free) to display the city, region and country. Device coordinates are rounded to three decimal places before requests and local storage. The forecast remains available if the name lookup fails.
 - Current temperature, feels like, humidity, wind and UV index
 - City-local times even when the browser is in another timezone. The API supplies local timestamps, so the app formats them without a second timezone conversion.
 - 24-hour strip with rain chance, and a 7-day forecast with range bars on a shared scale
@@ -35,7 +35,7 @@ Then open the URL it prints. (Opening `index.html` directly also works in most b
 
 ## Why the forecast uses city time
 
-With timezone set to auto, Open-Meteo sends dates and times in the city’s local clock. Parsing those as the viewer’s time and converting them again changes the hour. Nimbus formats the received clock fields directly. To check this, compare Tokyo in two browser time zones. The same forecast should show the same weekday and hour.
+The live clock uses the returned IANA time zone. The separate weather timestamp refers to model data. With timezone set to auto, Open-Meteo sends dates and times in the city’s local clock. Parsing those as the viewer’s time and converting them again changes the hour. Nimbus formats the received clock fields directly. To check this, compare Tokyo in two browser time zones. The same forecast should show the same weekday and hour.
 
 ---
 

@@ -68,7 +68,7 @@ function icon(code, isDay = 1) {
 
 // ---------- formatting ----------
 const toUnit = (c) => (state.unit === "f" ? (c * 9) / 5 + 32 : c);
-const t = (c) => `${Math.round(toUnit(c))}°`;
+const t = (c) => Number.isFinite(c) ? `${Math.round(toUnit(c))}°` : "—";
 const windStr = (kmh) => (state.unit === "f" ? `${Math.round(kmh / 1.609)} mph` : `${Math.round(kmh)} km/h`);
 // Open-Meteo already sends wall-clock time in the requested city.
 function fmtTime(iso, opts) {
@@ -93,7 +93,24 @@ async function searchCities(q) {
 }
 
 let request = 0, locationAttempt = 0;
-async function loadWeather(place, lookup = false) {
+let refreshAt = Infinity;
+function updateClock() {
+  if (!state.data) return;
+  const clock = new Intl.DateTimeFormat(undefined, {
+    timeZone: state.data.timezone || "UTC", weekday: "long", hour: "numeric", minute: "2-digit",
+    timeZoneName: "short"
+  }).format(new Date());
+  if ($("localTime").textContent !== clock) $("localTime").textContent = clock;
+}
+function tick() {
+  if (document.hidden) return;
+  updateClock();
+  if (state.place && Date.now() >= refreshAt) loadWeather(state.place, false, true);
+}
+setInterval(tick, 1000);
+document.addEventListener("visibilitychange", tick);
+async function loadWeather(place, lookup = false, refresh = false) {
+  refreshAt = Infinity;
   locationAttempt++;
   const nameReady = lookup ? resolvePlace(place) : null;
   const id = ++request;
@@ -101,12 +118,14 @@ async function loadWeather(place, lookup = false) {
   setLoading(true);
   const params = new URLSearchParams({
     latitude: place.lat, longitude: place.lon, timezone: "auto", forecast_days: 7,
-    current: "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day",
+    current: "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day,uv_index",
     hourly: "temperature_2m,weather_code,precipitation_probability,is_day",
     daily: "weather_code,temperature_2m_max,temperature_2m_min,uv_index_max,precipitation_probability_max",
   });
   try {
-    const data = await getJSON(`${WX_URL}?${params}`);
+    const response = await fetch(`${WX_URL}?${params}`, { cache: "no-store" });
+    if (!response.ok) throw Error("Weather service unavailable");
+    const data = await response.json();
     if (id !== request) return;
     if (nameReady) {
       nameReady.then(named => {
@@ -125,10 +144,16 @@ async function loadWeather(place, lookup = false) {
     render();
   } catch (err) {
     if (id !== request) return;
-    setStatus("Couldn't load the weather. Check your connection and try again.");
+    setStatus(refresh ? "Refresh failed. Showing the last available forecast." :
+      "Couldn’t load the weather. Check your connection and try again.");
     console.error(err);
   } finally {
-    if (id === request) setLoading(false);
+    if (id === request) {
+      setLoading(false);
+      // Refresh shortly after each 15-minute model interval.
+      const interval = 15 * 60 * 1000;
+      refreshAt = Math.ceil((Date.now() + 1) / interval) * interval + 5000;
+    }
   }
 }
 
@@ -142,7 +167,15 @@ function render() {
 
   $("place").textContent = place.name;
   $("region").textContent = place.region || "";
-  $("localTime").textContent = `${fmtTime(c.time, { weekday: "long", hour: "numeric", minute: "2-digit" })} local time`;
+  updateClock();
+  const reading = fmtTime(c.time, {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"});
+  $("reading").textContent = "Weather estimate · " + reading;
+  $("position").hidden = !place.device;
+  const accuracy = place.accuracy;
+  const radius = accuracy >= 1000 ? (accuracy / 1000).toFixed(1) + " km" : Math.ceil(accuracy) + " m";
+  $("accuracy").textContent = place.device ?
+    (place.saved ? "Saved area" : "Approximate area") +
+    (accuracy ? " · Device accuracy ±" + radius : "") : "";
   $("nowIcon").innerHTML = icon(c.weather_code, c.is_day);
   $("nowTemp").textContent = t(c.temperature_2m);
   $("nowDesc").textContent = label;
@@ -150,7 +183,7 @@ function render() {
   $("feels").textContent = t(c.apparent_temperature);
   $("hum").textContent = `${c.relative_humidity_2m}%`;
   $("wind").textContent = windStr(c.wind_speed_10m);
-  $("uv").textContent = uvLabel(data.daily.uv_index_max[0]);
+  $("uv").textContent = uvLabel(c.uv_index);
   document.title = `${t(c.temperature_2m)} ${place.name} · Nimbus`;
 
   // hourly: start from the current hour
@@ -162,7 +195,10 @@ function render() {
     const el = document.createElement("div");
     el.className = "hour" + (i === start ? " now-h" : "");
     const p = h.precipitation_probability[i];
-    el.innerHTML = `<small>${i === start ? "Now" : fmtTime(h.time[i], { hour: "numeric" })}</small>${icon(h.weather_code[i], h.is_day[i])}<b>${t(h.temperature_2m[i])}</b><em>${p >= 20 ? p + "%" : ""}</em>`;
+    const first = i === start;
+    const symbol = first ? icon(c.weather_code, c.is_day) : icon(h.weather_code[i], h.is_day[i]);
+    const temp = first ? c.temperature_2m : h.temperature_2m[i];
+    el.innerHTML = `<small>${i === start ? "Now" : fmtTime(h.time[i], { hour: "numeric" })}</small>${symbol}<b>${t(temp)}</b><em>${p >= 20 ? p + "%" : ""}</em>`;
     hourly.append(el);
   }
 
@@ -319,8 +355,9 @@ function approximate(lat, lon) {
 
 // Do not send coordinates from history to the reverse geocoder.
 function restorePlace(place) {
+  if (place.device) return { ...place, saved: true };
   if (place.name !== "My location" && place.name !== "Your location") return place;
-  return approximate(+place.lat.toFixed(2), +place.lon.toFixed(2));
+  return { ...approximate(+place.lat.toFixed(2), +place.lon.toFixed(2)), saved: true };
 }
 
 async function resolvePlace(place) {
@@ -335,8 +372,9 @@ async function resolvePlace(place) {
     });
     if (!response.ok) return place;
     const data = await response.json();
-    const name = data.city?.trim() || data.locality?.trim();
-    const region = [...new Set([data.principalSubdivision, data.countryName])]
+    const locality = data.locality?.trim();
+    const name = data.city?.trim() || locality;
+    const region = [...new Set([locality, data.principalSubdivision, data.countryName])]
       .filter(value => value && value !== name).join(", ");
     if (!name) return region ? { ...place, region } : place;
     return { ...place, name, region };
@@ -351,23 +389,32 @@ $("locate").addEventListener("click", locate);
 function locate() {
   if (!navigator.geolocation) return setStatus("Location isn't supported in this browser.");
   closeList();
+  refreshAt = Infinity;
   const attempt = ++locationAttempt;
   setStatus("Finding your location…");
   navigator.geolocation.getCurrentPosition(
     ({ coords }) => {
       if (attempt !== locationAttempt) return;
       input.value = "";
-      loadWeather(approximate(+coords.latitude.toFixed(2), +coords.longitude.toFixed(2)), true);
+      const place = approximate(+coords.latitude.toFixed(3), +coords.longitude.toFixed(3));
+      place.accuracy = coords.accuracy;
+      loadWeather(place, true);
     },
     (error) => {
       if (attempt !== locationAttempt) return;
+      refreshAt = Date.now() + 60000;
       const reason = error.code === 1 ? "Location permission was denied." :
         error.code === 3 ? "Location request timed out." : "Location is unavailable.";
       setStatus(reason + " Search for a city instead.");
     },
-    { timeout: 10000, maximumAge: 60000 }
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
   );
 }
 
+$("correct").onclick = () => {
+  input.focus();
+  input.select();
+  input.scrollIntoView({block:"center"});
+};
 renderRecent();
 loadWeather(restorePlace(load(STORE.last, { name: "Jaipur", region: "Rajasthan, India", lat: 26.9196, lon: 75.7878 })));
