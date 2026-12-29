@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=city2">
+  <link rel="stylesheet" href="style.css?v=clock3">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -38,13 +38,15 @@
 
     <section class="now card" id="now" aria-labelledby="place">
       <div class="now-top">
-        <div aria-live="polite" aria-atomic="true">
-          <h1 id="place" class="place">Loading…</h1>
+        <div>
+          <h1 id="place" aria-live="polite" class="place">Loading…</h1>
           <p class="meta" id="region"></p>
           <p class="meta" id="localTime"></p>
+          <p class="meta" id="reading"></p>
         </div>
         <div class="icon-lg" id="nowIcon" aria-hidden="true"></div>
       </div>
+      <div id="position" hidden><span id="accuracy"></span> · <button type="button" id="correct">Change city</button></div>
       <div class="temp-row">
         <span class="temp" id="nowTemp">--</span>
         <div class="desc">
@@ -81,6 +83,6 @@
     Data from <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> · Built by <a href="https://github.com/cryoviper" target="_blank" rel="noopener">Praveen Sinwar</a>
   </footer>
 
-  <script src="app.js?v=city2" type="module"></script>
+  <script src="app.js?v=clock3" type="module"></script>
 </body>
 </html>
